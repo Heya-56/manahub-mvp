@@ -10,11 +10,11 @@ binding = "ASSETS"
 ADMIN_EMAILS = "heianui.tapare@hinovadigitalcorp.com"
 MANASHOP_ORIGIN = "https://manashop.app"
 
-# À remplir quand la base « manahub » sera créée dans le compte Cloudflare ManaHub.
+# Base « manahub » du compte Cloudflare ManaHub (schéma 0001 appliqué).
 [[d1_databases]]
 binding = "DB"
 database_name = "manahub"
-database_id = "A_REMPLIR"
+database_id = "548240a1-b54c-456f-9d37-b231ee1b5572"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
