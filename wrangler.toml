@@ -1,0 +1,37 @@
+name = "manahub"
+main = "src/index.js"
+compatibility_date = "2026-10-01"
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+
+[vars]
+ADMIN_EMAILS = "heianui.tapare@hinovadigitalcorp.com"
+MANASHOP_ORIGIN = "https://manashop.app"
+
+# À remplir quand la base « manahub » sera créée dans le compte Cloudflare ManaHub.
+[[d1_databases]]
+binding = "DB"
+database_name = "manahub"
+database_id = "A_REMPLIR"
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "manahub-media"
+
+# Secrets (à poser par la propriétaire avec `wrangler secret put`, jamais dans le code) :
+# SESSION_SECRET, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, MANASHOP_SSO_SECRET
+
+[env.test]
+name = "manahub-test"
+vars = { ADMIN_EMAILS = "admin@test.pf", MANASHOP_ORIGIN = "http://localhost:8799", DEV_LOGIN = "1" }
+[[env.test.d1_databases]]
+binding = "DB"
+database_name = "manahub-test"
+database_id = "local"
+migrations_dir = "migrations"
+[[env.test.r2_buckets]]
+binding = "MEDIA"
+bucket_name = "manahub-media-test"
