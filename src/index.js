@@ -72,10 +72,7 @@ async function route(request, env) {
 /* ---------- Connexion ---------- */
 
 function connexion(request, env, url) {
-  const corps = `<div class="carte centre"><img src="/icon-512.png" alt="" style="width:72%;max-width:300px;display:block;margin:6px auto 0">
-    <div style="letter-spacing:8px;font-size:1.7rem;color:var(--roi);margin-top:10px">MANA<b style="color:var(--or);font-weight:500">HUB</b></div>
-    <div class="small" style="letter-spacing:2px;color:var(--nuit);margin-top:4px">ÉCOSYSTÈME DIGITAL DU COMMERCE POLYNÉSIEN</div>
-    <div class="small" style="letter-spacing:3px;color:var(--or)">SOUVERAINETÉ NUMÉRIQUE</div></div>
+  const corps = `<div class="carte centre"><img src="/icon-512.png" alt="ManaHub" style="width:86%;max-width:360px;display:block;margin:6px auto"></div>
   <div class="carte">
     <p class="serif" style="font-size:1.25rem;margin:4px 0 12px">Ce qui se passe au fenua, par ceux qui le font vivre.</p>
     <a class="btn plein" href="${esc(env.MANASHOP_ORIGIN)}/manahub/connexion">🛍️ Continuer avec ma boutique ManaShop</a>
