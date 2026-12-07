@@ -72,7 +72,7 @@ async function route(request, env) {
 /* ---------- Connexion ---------- */
 
 function connexion(request, env, url) {
-  const corps = `<div class="carte centre"><img src="/icon-512.png" alt="ManaHub" style="width:86%;max-width:360px;display:block;margin:6px auto"></div>
+  const corps = `<div class="carte centre" style="background:#05060c;padding:0;overflow:hidden"><video src="/intro.mp4" poster="/intro.jpg" autoplay muted loop playsinline preload="auto" aria-label="ManaHub : le Pacifique relié depuis la Polynésie" style="width:100%;display:block;aspect-ratio:1"></video></div>
   <div class="carte">
     <p class="serif" style="font-size:1.25rem;margin:4px 0 12px">Ce qui se passe au fenua, par ceux qui le font vivre.</p>
     <a class="btn plein" href="${esc(env.MANASHOP_ORIGIN)}/manahub/connexion">🛍️ Continuer avec ma boutique ManaShop</a>
