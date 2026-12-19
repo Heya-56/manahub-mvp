@@ -1,6 +1,9 @@
 // ManaHub : le réseau social local du fenua (Cloudflare Workers + D1 + R2).
 import { ILES, esc, uid, nowIso, clean, sign, verify, getCookie, setCookie, html, redirect, withMsg } from './lib.js';
 import { page, flashDe, carte, avatar, badge } from './views.js';
+import { stockage } from './store.js';
+import { langueDe, t, LANGUES, cookieLangue } from './i18n.js';
+import { compte, effacerPrive } from './compte.js';
 
 const SESSION = 'mh_s', INSCR = 'mh_i', ETAT = 'mh_g';
 const JOUR = 86400;
@@ -9,7 +12,7 @@ const TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
 export default {
   async fetch(request, env) {
-    try { return await route(request, env); } catch (e) {
+    try { return await route(request, stockage(env)); } catch (e) {
       console.error('ManaHub', e && e.stack);
       return html(page('Oups', '<div class="carte"><h1>Oups</h1><p>Un souci technique. Réessaie dans un instant.</p></div>'), 500);
     }
@@ -23,7 +26,7 @@ async function moiDe(request, env) {
   const s = await verify(getCookie(request, SESSION), env.SESSION_SECRET);
   if (!s?.u) return null;
   const u = await env.DB.prepare('SELECT * FROM utilisateurs WHERE id = ? AND suspendu = 0').bind(s.u).first();
-  if (u) u.admin = admins(env).includes(u.email.toLowerCase());
+  if (u) { u.admin = admins(env).includes(u.email.toLowerCase()); u.lang = langueDe(request, u); }
   return u;
 }
 
@@ -38,6 +41,8 @@ async function route(request, env) {
   if (p.startsWith('/media/')) return media(env, p.slice(7));
   if (p === '/manifest.json') return manifest();
   if (p === '/charte') return html(page('Charte', charte(), { moi: await moiDe(request, env) }));
+  // Changer de langue sans compte : /langue?l=en
+  if (p === '/langue') { const l = LANGUES[url.searchParams.get('l')] ? url.searchParams.get('l') : 'fr'; return redirect('/connexion', { 'set-cookie': cookieLangue(l, secure(url)) }); }
 
   // Connexion
   if (p === '/connexion') return connexion(request, env, url);
@@ -57,6 +62,7 @@ async function route(request, env) {
   if (p === '/moi') return m === 'POST' ? majProfil(request, env, moi) : html(page('Mon profil', formProfil(moi), { moi, flash: flashDe(url) }));
   if (p === '/moi/supprimer' && m === 'POST') return supprimerCompte(request, env, url, moi);
   if (p === '/admin') return admin(request, env, url, moi);
+  if (p === '/compte' || p.startsWith('/compte/')) { const r = await compte(request, env, url, moi, p); if (r) return r; }
 
   let r = p.match(/^\/p\/([a-f0-9]{32})$/);
   if (r && m === 'GET') return voirPost(env, url, moi, r[1]);
@@ -72,14 +78,17 @@ async function route(request, env) {
 /* ---------- Connexion ---------- */
 
 function connexion(request, env, url) {
+  const L = langueDe(request, null);
+  const autre = L === 'fr' ? '<a href="/langue?l=en">English</a>' : '<a href="/langue?l=fr">Français</a>';
   const corps = `<div class="carte centre" style="background:#05060c;padding:0;overflow:hidden"><video src="/intro.mp4" poster="/intro.jpg" autoplay muted loop playsinline preload="auto" aria-label="ManaHub : le Pacifique relié depuis la Polynésie" style="width:100%;display:block;aspect-ratio:1"></video></div>
   <div class="carte">
-    <p class="serif" style="font-size:1.25rem;margin:4px 0 12px">Ce qui se passe au fenua, par ceux qui le font vivre.</p>
-    <a class="btn plein" href="${esc(env.MANASHOP_ORIGIN)}/manahub/connexion">🛍️ Continuer avec ma boutique ManaShop</a>
-    <a class="btn blanc plein" style="margin-top:10px" href="/auth/google">Continuer avec Google</a>
-    <p class="small muet" style="margin-top:14px">ManaHub est réservé aux personnes de <b>18 ans ou plus</b>. Une boutique ManaShop n'apparaît ici que si elle l'a accepté dans son tableau de bord. <a href="/charte">Lire la charte</a></p>
+    <p class="serif" style="font-size:1.25rem;margin:4px 0 12px">${t(L, 'cx.accroche')}</p>
+    <p class="small" style="font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#8a6a1f;margin:0 0 8px">${t(L, 'cx.rejoindre')}</p>
+    <a class="btn blanc plein" href="/auth/google">${t(L, 'cx.google')}</a>
+    <a class="btn or plein" style="margin-top:10px" href="${esc(env.MANASHOP_ORIGIN)}/manahub/connexion">${t(L, 'cx.boutique')}</a>
+    <p class="small muet" style="margin-top:14px">${t(L, 'cx.majeur')} ${t(L, 'cx.vitrine')} <a href="/charte">${t(L, 'cx.charte')}</a> · ${autre}</p>
   </div>`;
-  return html(page('Connexion', corps, { flash: flashDe(url) }));
+  return html(page('Connexion', corps, { flash: flashDe(url), lang: L }));
 }
 
 function googleDebut(env, url) {
@@ -132,31 +141,37 @@ async function ouvrirSession(env, url, id, to) {
 async function bienvenue(request, env, url) {
   const who = await verify(getCookie(request, INSCR), env.SESSION_SECRET);
   if (!who) return redirect(withMsg('/connexion', 'err', 'Recommence la connexion.'));
+  const L = langueDe(request, null);
   if (request.method === 'POST') {
     const f = await request.formData();
     const pseudo = clean(f.get('pseudo'), 30).toLowerCase();
     const ile = ILES.includes(f.get('ile')) ? f.get('ile') : 'Tahiti';
+    const type = who.source === 'manashop' ? 'commercant' : (['acheteur', 'partenaire'].includes(f.get('type_compte')) ? f.get('type_compte') : 'acheteur');
     const back = (msg) => redirect(withMsg('/bienvenue', 'err', msg));
     if (!f.get('majeur') || !f.get('charte')) return back('Coche les deux cases pour continuer.');
     if (!/^[a-z0-9_.]{3,30}$/.test(pseudo)) return back('Pseudo : 3 à 30 caractères, lettres minuscules, chiffres, point ou tiret bas.');
     if (await env.DB.prepare('SELECT 1 FROM utilisateurs WHERE pseudo = ?').bind(pseudo).first()) return back('Ce pseudo est déjà pris.');
-    const id = uid(), t = nowIso();
+    const id = uid(), ts = nowIso();
     try {
-      await env.DB.prepare('INSERT INTO utilisateurs (id, email, nom, pseudo, ile, source, verifie, boutique_url, majeur_le, charte_le) VALUES (?,?,?,?,?,?,?,?,?,?)')
-        .bind(id, who.email, clean(f.get('nom') || who.nom, 60) || who.nom, pseudo, ile, who.source, who.verifie, who.boutique_url, t, t).run();
+      await env.DB.prepare('INSERT INTO utilisateurs (id, email, nom, pseudo, ile, source, verifie, boutique_url, majeur_le, charte_le, type_compte, langue) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+        .bind(id, who.email, clean(f.get('nom') || who.nom, 60) || who.nom, pseudo, ile, who.source, who.verifie, who.boutique_url, ts, ts, type, L).run();
     } catch { return back('Ce compte existe déjà : reconnecte-toi.'); }
-    return ouvrirSession(env, url, id, withMsg('/', 'ok', 'Bienvenue sur ManaHub !'));
+    return ouvrirSession(env, url, id, withMsg('/?tour=1', 'ok', t(L, 'bv.ok')));
   }
   const propose = who.nom.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 24);
-  const corps = `<div class="carte"><h1 style="margin-top:0">Bienvenue 🌺</h1>
+  const typeBloc = who.source === 'manashop' ? '' : `<label>${t(L, 'bv.type')}</label>
+    <label class="coche"><input type="radio" name="type_compte" value="acheteur" checked> <span>${t(L, 'type.acheteur')}</span></label>
+    <label class="coche"><input type="radio" name="type_compte" value="partenaire"> <span>${t(L, 'type.partenaire')}</span></label>`;
+  const corps = `<div class="carte"><h1 style="margin-top:0">${t(L, 'bv.titre')} 🌺</h1>
   <form method="post">
-    <label for="nom">Nom affiché</label><input id="nom" name="nom" maxlength="60" value="${esc(who.nom)}" required>
-    <label for="pseudo">Pseudo</label><input id="pseudo" name="pseudo" maxlength="30" value="${esc(propose.length >= 3 ? propose : '')}" required pattern="[a-z0-9_.]{3,30}">
-    <label for="ile">Ton île</label><select id="ile" name="ile">${ILES.map((i) => `<option>${esc(i)}</option>`).join('')}</select>
-    <label class="coche"><input type="checkbox" name="majeur" value="1" required> <span>J'ai <b>18 ans ou plus</b>.</span></label>
-    <label class="coche"><input type="checkbox" name="charte" value="1" required> <span>J'accepte la <a href="/charte" target="_blank">charte</a> : respect, pas d'arnaque, pas de haine. Les publications signalées peuvent être retirées.</span></label>
-    <button class="btn plein" style="margin-top:14px">Créer mon compte</button></form></div>`;
-  return html(page('Bienvenue', corps, { flash: flashDe(url) }));
+    <label for="nom">${t(L, 'bv.nom')}</label><input id="nom" name="nom" maxlength="60" value="${esc(who.nom)}" required>
+    <label for="pseudo">${t(L, 'bv.pseudo')}</label><input id="pseudo" name="pseudo" maxlength="30" value="${esc(propose.length >= 3 ? propose : '')}" required pattern="[a-z0-9_.]{3,30}">
+    ${typeBloc}
+    <label for="ile">${t(L, 'bv.ile')}</label><select id="ile" name="ile">${ILES.map((i) => `<option ${who.source !== 'manashop' && L !== 'fr' && i === 'Hors Polynésie' ? 'selected' : ''}>${esc(i)}</option>`).join('')}</select>
+    <label class="coche"><input type="checkbox" name="majeur" value="1" required> <span>${t(L, 'bv.majeur')}</span></label>
+    <label class="coche"><input type="checkbox" name="charte" value="1" required> <span>${t(L, 'bv.charte')}</span></label>
+    <button class="btn plein" style="margin-top:14px">${t(L, 'bv.creer')}</button></form></div>`;
+  return html(page('Bienvenue', corps, { flash: flashDe(url), lang: L }));
 }
 
 /* ---------- Fil ---------- */
@@ -166,7 +181,8 @@ const SELECT_POST = `SELECT p.*, u.nom, u.pseudo, u.avatar, u.verifie, u.boutiqu
   FROM posts p JOIN utilisateurs u ON u.id = p.auteur_id`;
 
 async function fil(env, url, moi) {
-  const f = ['moi', 'ile', 'fenua'].includes(url.searchParams.get('f')) ? url.searchParams.get('f') : 'ile';
+  const L = moi.lang, horsFenua = moi.ile === 'Hors Polynésie';
+  const f = ['moi', 'ile', 'fenua'].includes(url.searchParams.get('f')) ? url.searchParams.get('f') : (horsFenua ? 'fenua' : 'ile');
   const avant = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(url.searchParams.get('avant') || '') ? url.searchParams.get('avant') : '9999';
   const filtre = f === 'moi' ? 'AND (p.auteur_id = ?1 OR p.auteur_id IN (SELECT suivi_id FROM abonnements WHERE suiveur_id = ?1))'
     : f === 'ile' ? 'AND p.ile = ?3' : '';
@@ -175,13 +191,14 @@ async function fil(env, url, moi) {
     .bind(moi.id, avant, moi.ile).all();
   const { results: infos } = await env.DB.prepare('SELECT * FROM infos WHERE fin > ? AND (ile IS NULL OR ile = ?) ORDER BY cree_le DESC LIMIT 3').bind(nowIso(), moi.ile).all();
   const onglet = (k, l) => `<a href="/?f=${k}" class="${f === k ? 'on' : ''}">${l}</a>`;
-  const suite = results.length === 20 ? `<p class="centre"><a class="btn blanc" href="/?f=${f}&avant=${encodeURIComponent(results[19].cree_le)}">Voir plus</a></p>` : '';
+  const suite = results.length === 20 ? `<p class="centre"><a class="btn blanc" href="/?f=${f}&avant=${encodeURIComponent(results[19].cree_le)}">${t(L, 'fil.plus')}</a></p>` : '';
   const vide = f === 'moi' ? 'Suis des comptes pour voir leurs publications ici. <a href="/chercher">Chercher</a>' : 'Aucune publication pour l’instant. <a href="/publier">Sois le premier à publier !</a>';
-  const corps = `<h1 class="titre">Le réseau souverain polynésien</h1><p class="sous">Talents, savoir-faire et opportunités du fenua.</p>
-  <div class="onglets">${onglet('moi', 'Pour moi')}${onglet('ile', `📍 ${esc(moi.ile)}`)}${onglet('fenua', 'Fenua')}</div>
-  ${infos.map((i) => `<div class="info"><b>Info officielle</b> · ${esc(i.texte)}</div>`).join('')}
+  const acheteur = moi.type_compte !== 'commercant';
+  const corps = `<h1 class="titre">${t(L, acheteur ? 'fil.titre.acheteur' : 'fil.titre')}</h1><p class="sous">${t(L, acheteur ? 'fil.sous.acheteur' : 'fil.sous')}</p>
+  <div class="onglets">${onglet('moi', t(L, 'fil.moi'))}${horsFenua ? '' : onglet('ile', `📍 ${esc(moi.ile)}`)}${onglet('fenua', t(L, 'fil.fenua'))}</div>
+  ${infos.map((i) => `<div class="info"><b>${t(L, 'fil.info')}</b> · ${esc(i.texte)}</div>`).join('')}
   ${results.length ? results.map((p) => carte(p, moi)).join('') : `<div class="carte muet">${vide}</div>`}${suite}`;
-  return html(page('Fil', corps, { moi, nav: 'fil', flash: flashDe(url) }), 200, { 'cache-control': 'no-store' });
+  return html(page('Fil', corps, { moi, nav: 'fil', flash: flashDe(url), tour: url.searchParams.get('tour') === '1' }), 200, { 'cache-control': 'no-store' });
 }
 
 function formPublier(moi) {
@@ -289,7 +306,7 @@ async function profil(env, url, moi, pseudo) {
     <div style="margin-top:-36px">${avatar(u).replace('class="av"', 'class="av" style="width:76px;height:76px;font-size:1.6rem;border-width:3px"')}</div>
     <h1 style="margin:8px 0 0;font-size:1.4rem">${esc(u.nom)}</h1><div class="meta">@${esc(u.pseudo)}</div>
     ${u.bio ? `<p style="margin:8px 0">${esc(u.bio)}</p>` : ''}
-    ${u.verifie ? '<span class="pastille" style="background:var(--or-c);color:#8a6a1f">✓ Patenté vérifié</span>' : ''}<span class="pastille">📍 ${esc(u.ile)}</span>
+    ${u.verifie ? `<span class="pastille" style="background:var(--or-c);color:#8a6a1f">✓ ${t(moi.lang, 'post.verifie')}</span>` : ''}<span class="pastille">📍 ${esc(u.ile)}</span>
     <div style="display:flex;gap:8px;margin-top:12px">
       ${estMoi ? '<a class="btn blanc" style="flex:1" href="/moi">Modifier mon profil</a>' : `<form method="post" action="/u/${esc(u.pseudo)}/suivre" style="flex:1"><button class="btn plein ${suit ? 'blanc' : ''}">${suit ? 'Abonné ✓' : 'Suivre'}</button></form>`}
       ${u.boutique_url ? `<a class="btn vert" style="flex:1" href="${esc(u.boutique_url)}" target="_blank" rel="noopener">🛍️ Boutique</a>` : ''}
@@ -315,7 +332,7 @@ async function chercher(env, url, moi) {
     res = (await env.DB.prepare('SELECT * FROM utilisateurs WHERE suspendu = 0 AND (nom LIKE ? OR pseudo LIKE ?) ORDER BY verifie DESC, nom LIMIT 30').bind(like, like).all()).results;
   }
   const corps = `<div class="carte"><form><label for="q" style="margin-top:0">Chercher un compte ou une boutique</label><input id="q" name="q" value="${esc(q)}" placeholder="Nom ou pseudo" autofocus></form></div>
-  ${res.map((u) => `<a class="carte qui" style="text-decoration:none" href="/u/${esc(u.pseudo)}">${avatar(u)}<div><span class="nom">${esc(u.nom)}</span>${badge(u)}<div class="meta">@${esc(u.pseudo)} · ${esc(u.ile)}</div></div></a>`).join('') || (q ? '<p class="muet">Aucun résultat.</p>' : '')}`;
+  ${res.map((u) => `<a class="carte qui" style="text-decoration:none" href="/u/${esc(u.pseudo)}">${avatar(u)}<div><span class="nom">${esc(u.nom)}</span>${badge(u, moi.lang)}<div class="meta">@${esc(u.pseudo)} · ${esc(u.ile)}</div></div></a>`).join('') || (q ? '<p class="muet">Aucun résultat.</p>' : '')}`;
   return html(page('Chercher', corps, { moi, nav: 'chercher' }));
 }
 
@@ -353,6 +370,7 @@ async function supprimerCompte(request, env, url, moi) {
   const { results } = await env.DB.prepare('SELECT photos_json FROM posts WHERE auteur_id = ?').bind(moi.id).all();
   await supprimerMedias(env, results);
   if (moi.avatar?.startsWith('/media/')) await env.MEDIA.delete(moi.avatar.slice(7)).catch(() => {});
+  await effacerPrive(env, moi.id);
   await env.DB.batch([
     env.DB.prepare('DELETE FROM likes WHERE user_id = ?').bind(moi.id),
     env.DB.prepare('DELETE FROM abonnements WHERE suiveur_id = ? OR suivi_id = ?').bind(moi.id, moi.id),
