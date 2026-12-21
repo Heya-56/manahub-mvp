@@ -17,6 +17,13 @@ database_name = "manahub"
 database_id = "548240a1-b54c-456f-9d37-b231ee1b5572"
 migrations_dir = "migrations"
 
+# Base PRIVÉE des acheteurs (adresses), séparée du réseau social.
+[[d1_databases]]
+binding = "PRIVE"
+database_name = "manahub_prive"
+database_id = "ccf845dc-4642-40eb-8369-666ad65bd910"
+migrations_dir = "migrations-prive"
+
 [[r2_buckets]]
 binding = "MEDIA"
 bucket_name = "manahub-media"
@@ -32,6 +39,11 @@ binding = "DB"
 database_name = "manahub-test"
 database_id = "local"
 migrations_dir = "migrations"
+[[env.test.d1_databases]]
+binding = "PRIVE"
+database_name = "manahub-prive-test"
+database_id = "local-prive"
+migrations_dir = "migrations-prive"
 [[env.test.r2_buckets]]
 binding = "MEDIA"
 bucket_name = "manahub-media-test"

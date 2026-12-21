@@ -66,4 +66,23 @@ check "recherche par pseudo" 'curl -s -b $J1 "$BASE/chercher?q=b$R" | grep -q "@
 curl -s -o /dev/null -b "$J1" "${H[@]}" -X POST "$BASE/moi/supprimer"
 check "suppression du compte" '[[ "$(loc -b $J1 $BASE/)" == */connexion ]] && [ "$(code -b $J2 $BASE/u/a$R)" = 404 ]'
 
-echo; echo "Résultat : $OK réussis, $KO échoués"; rm -rf "$TMP"; [ $KO = 0 ]
+echo; 
+echo "6. Acheteurs, langues, adresses"
+JA=$TMP/ja; curl -s -o /dev/null -c "$JA" -H "Accept-Language: en-US" "$BASE/auth/dev?email=x$R@test.com&nom=Emma"
+check "inscription en anglais pour un navigateur anglais" 'curl -s -b $JA -H "Accept-Language: en-US" $BASE/bienvenue | grep -q "Create my account"'
+curl -s -o /dev/null -b "$JA" -c "$JA" "${H[@]}" -H "Accept-Language: en-US" -d "nom=Emma" -d "pseudo=x$R" -d "ile=Hors Polynésie" -d type_compte=partenaire -d majeur=1 -d charte=1 "$BASE/bienvenue"
+check "acheteur hors Polynésie : fil en anglais, onglet Fenua" 'S=$(curl -s -b $JA -H "Accept-Language: en-US" $BASE/); echo "$S" | grep -q "Makers of the Pacific" && echo "$S" | grep -q "All islands"'
+check "type partenaire enregistré" 'curl -s -b $JA $BASE/compte | grep -q "value=\"partenaire\" checked"'
+curl -s -o /dev/null -b "$JA" -c "$JA" "${H[@]}" -d type_compte=acheteur -d langue=fr -d geoloc=1 "$BASE/compte"
+check "réglage langue FR prioritaire sur le navigateur" 'curl -s -b $JA -H "Accept-Language: en-US" $BASE/ | grep -q "Les créateurs du Pacifique"'
+check "adresse incomplète refusée" '[[ "$(loc -b $JA "${H[@]}" -d destinataire=Emma $BASE/compte/adresses)" == *err=* ]]'
+curl -s -o /dev/null -b "$JA" "${H[@]}" -d libelle=Maison -d destinataire="Emma D" -d ligne1="12 rue des Lilas $R" -d cp=69001 -d ville=Lyon -d pays=France "$BASE/compte/adresses"
+check "adresse enregistrée dans la base privée" 'curl -s -b $JA $BASE/compte/adresses | grep -q "12 rue des Lilas $R"'
+check "adresses invisibles d'un autre compte" '! curl -s -b $J1 $BASE/compte/adresses | grep -q "rue des Lilas $R"'
+AID=$(curl -s -b "$JA" "$BASE/compte/adresses" | grep -o '/compte/adresses/[a-f0-9]\{32\}/supprimer' | head -1)
+curl -s -o /dev/null -b "$J1" "${H[@]}" -X POST "$BASE$AID"
+check "un autre compte ne peut pas supprimer l'adresse" 'curl -s -b $JA $BASE/compte/adresses | grep -q "rue des Lilas $R"'
+curl -s -o /dev/null -b "$JA" "${H[@]}" -X POST "$BASE$AID"
+check "suppression de l'adresse" '! curl -s -b $JA $BASE/compte/adresses | grep -q "rue des Lilas $R"'
+check "page de connexion en anglais" 'curl -s -H "Accept-Language: en" $BASE/connexion | grep -q "Continue with Google"'
+echo "Résultat : $OK réussis, $KO échoués"; rm -rf "$TMP"; [ $KO = 0 ]

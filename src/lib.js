@@ -1,5 +1,5 @@
 // Outils communs : échappement, signatures HMAC, cookies, réponses.
-export const ILES = ['Tahiti', 'Moorea', 'Bora Bora', 'Raiatea', 'Tahaa', 'Huahine', 'Maupiti', 'Rangiroa', 'Fakarava', 'Tikehau', 'Nuku Hiva', 'Hiva Oa', 'Ua Pou', 'Rurutu', 'Tubuai', 'Rimatara', 'Raivavae', 'Rapa', 'Mangareva', 'Autre île'];
+export const ILES = ['Tahiti', 'Moorea', 'Bora Bora', 'Raiatea', 'Tahaa', 'Huahine', 'Maupiti', 'Rangiroa', 'Fakarava', 'Tikehau', 'Nuku Hiva', 'Hiva Oa', 'Ua Pou', 'Rurutu', 'Tubuai', 'Rimatara', 'Raivavae', 'Rapa', 'Mangareva', 'Autre île', 'Hors Polynésie'];
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const uid = () => crypto.randomUUID().replace(/-/g, '');
@@ -41,11 +41,12 @@ export const html = (body, status = 200, headers = {}) => new Response(body, { s
 export const redirect = (to, headers = {}) => new Response(null, { status: 303, headers: { location: to, ...headers } });
 export const withMsg = (to, type, msg) => `${to}${to.includes('?') ? '&' : '?'}${type}=${encodeURIComponent(msg)}`;
 
-export function depuis(iso) {
+export function depuis(iso, lang = 'fr') {
   const s = Math.max(1, Math.round((Date.now() - Date.parse(iso)) / 1000));
-  if (s < 60) return 'à l’instant';
-  if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
-  if (s < 86400) return `il y a ${Math.round(s / 3600)} h`;
+  const en = lang === 'en';
+  if (s < 60) return en ? 'just now' : 'à l’instant';
+  if (s < 3600) return en ? `${Math.round(s / 60)} min ago` : `il y a ${Math.round(s / 60)} min`;
+  if (s < 86400) return en ? `${Math.round(s / 3600)} h ago` : `il y a ${Math.round(s / 3600)} h`;
   const j = Math.round(s / 86400);
-  return j < 30 ? `il y a ${j} j` : new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
+  return j < 30 ? (en ? `${j} d ago` : `il y a ${j} j`) : new Date(iso).toLocaleDateString(en ? 'en-US' : 'fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 }
